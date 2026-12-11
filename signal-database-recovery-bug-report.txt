@@ -1,0 +1,77 @@
+Title:
+Database recovery discards copied message history when Session.localIdentity violates NOT NULL constraint
+
+
+- [x] I have searched open and closed issues for duplicates
+- [x] I am submitting a bug report for existing functionality that does not work as intended
+- [x] This isn't a feature request or a discussion topic
+
+----------------------------------------
+
+### Bug description
+
+After my iPhone ran out of storage, Signal marked its SQLCipher database as corrupted with SQLite extended result code 11: database disk image is malformed.
+
+Signal's built-in Database Recovery appears to copy the core message database successfully, including messages, threads, attachment metadata, calls, and edit records. However, recovery then aborts during the "must copy flawlessly" phase while copying the Session table.
+
+The failure is:
+
+    NOT NULL constraint failed: Session.localIdentity
+    extended result code: 1299
+
+After that, Database Recovery deletes the rebuilt temporary database, discarding the message history it had just successfully copied.
+
+
+### Steps to reproduce
+
+- Use Signal on iOS with a large/long-lived message history
+- Device runs out of storage
+- Signal marks the local database as corrupted
+- Open Signal and start the built-in Database Recovery flow
+- Recovery runs integrity checks, attempts dump/restore, and copies best-effort tables successfully
+- Recovery reaches Session in the flawless-copy phase
+- Recovery aborts on Session.localIdentity NOT NULL constraint failure
+
+**Actual result:** Database Recovery copies the core message/history tables successfully, then fails only on Session, deletes the temporary recovered database, and returns Signal to the corrupted database state.
+
+Observed successful copies include:
+
+    model_TSInteraction: 218,503 rows
+    model_TSThread: 116 rows
+    Attachment: 18,862 rows
+    MessageAttachmentReference: 20,362 rows
+    CallRecord: 928 rows
+    EditRecord: 1,396 rows
+
+Then recovery fails:
+
+    [DatabaseRecovery] Attempting to copy Session (with no mistakes)...
+    [DatabaseRecovery] Failed copying Session flawlessly. Copied 87 row(s)
+    Couldn't copy tables flawlessly: SQLite error 19:
+    NOT NULL constraint failed: Session.localIdentity
+    extended result code: 1299
+    [DatabaseRecovery] Attempting to delete temporary database files...
+    [DatabaseRecovery] Deleted temporary database file
+
+**Expected result:** Database Recovery should preserve the recovered message/thread/attachment history when the remaining failure is limited to invalid Session rows. Invalid Signal Protocol session rows could be skipped or handled best-effort, since missing/bad sessions can be recreated later.
+
+
+### Screenshots
+
+N/A
+
+
+### Device info
+
+**Device**: iPhone 11 (iPhone12,1)
+
+**iOS version**: 26.1
+
+**Signal version:** 8.11.0 build 1584; also reproduced after updating to 8.13
+
+
+### Link to debug log
+
+Full debug log available privately. I can send it to Signal Support or to a Signal engineer on request. I do not want to post the complete log publicly because this is a data-recovery issue.
+
+Relevant excerpt is included above.
